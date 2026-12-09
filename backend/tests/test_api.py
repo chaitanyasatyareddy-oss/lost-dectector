@@ -367,3 +367,35 @@ def test_image_detective_compare_items():
     )
     assert 0 <= res["similarity_score"] <= 100
     assert res["confidence_level"] in ("Low", "Medium", "High")
+
+
+def test_supabase_repository_and_runtime_status(monkeypatch: pytest.MonkeyPatch):
+    from unittest.mock import MagicMock
+    from app.config import Settings
+    import app.database.supabase_repository as supa_mod
+
+    fake_client = MagicMock()
+    table_mock = MagicMock()
+    fake_client.table.return_value = table_mock
+    for method in ("select", "eq", "neq", "ilike", "gte", "or_", "in_", "order", "limit", "range", "insert", "upsert", "update", "delete"):
+        getattr(table_mock, method).return_value = table_mock
+    table_mock.execute.return_value = MagicMock(
+        data=[{"id": "cat-1", "name": "Wallet", "is_active": True}],
+        count=1,
+    )
+    fake_client.storage.from_.return_value.get_public_url.return_value = "https://example.supabase.co/storage/v1/object/public/item-images/u/a.png"
+
+    monkeypatch.setattr(supa_mod, "create_client", lambda _u, _k: fake_client)
+    repo = supa_mod.SupabaseRepository("https://example.supabase.co", "service-key", "anon-key")
+    assert repo.uses_supabase is True
+    cats = repo.list_categories(active_only=True)
+    assert cats[0]["name"] == "Wallet"
+    url = repo.upload_to_supabase_storage("u/a.png", b"bytes", "image/png")
+    assert url and "item-images/u/a.png" in url
+
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "service-key")
+    s = Settings()
+    assert s.runtime_status["database_provider"] == "supabase_postgres"
+    assert s.runtime_status["auth_provider"] == "supabase_auth"
+    assert s.runtime_status["storage_provider"] == "supabase_storage"

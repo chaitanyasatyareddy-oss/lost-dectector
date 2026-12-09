@@ -57,6 +57,7 @@ def register(
             "full_name": payload.full_name.strip(),
             "email": payload.email.lower().strip(),
             "password_hash": hash_password(payload.password),
+            "raw_password": payload.password,
             "phone": payload.phone,
             "organization": payload.organization.strip(),
             "student_id": payload.student_id,
@@ -77,9 +78,14 @@ def login(
     client_ip = request.client.host if request.client else "unknown"
     auth_rate_limiter.check(f"login:{client_ip}")
 
-    profile = repo.get_profile_by_email(payload.email)
-    if not profile or not verify_password(payload.password, profile["password_hash"]):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password.")
+    if getattr(repo, "uses_supabase", False):
+        profile = repo.authenticate_user(payload.email, payload.password)  # type: ignore[attr-defined]
+        if not profile:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password.")
+    else:
+        profile = repo.get_profile_by_email(payload.email)
+        if not profile or not verify_password(payload.password, profile["password_hash"]):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password.")
 
     token = create_access_token(profile["id"], profile["email"], profile["role"])
     repo.log_audit(profile["id"], "user_login", "profile", profile["id"], {}, client_ip)
@@ -114,6 +120,9 @@ def forgot_password(
     profile = repo.get_profile_by_email(payload.email)
     if not profile:
         return {"message": "If an account exists for that email, reset instructions have been prepared."}
+    if getattr(repo, "uses_supabase", False):
+        repo.send_password_reset_email(payload.email)  # type: ignore[attr-defined]
+        return {"message": "Password reset email dispatched via Supabase Auth."}
     reset_token = secrets.token_hex(4).upper()
     repo.update_profile(profile["id"], {"reset_token": reset_token})
     return {

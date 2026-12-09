@@ -73,14 +73,15 @@ class Settings:
 
     @property
     def runtime_status(self) -> dict:
+        use_supa = self.is_supabase_configured and self.app_mode != "local"
         return {
-            "mode": "production" if (self.is_supabase_configured and self.is_gemini_configured) else "demo_local",
-            "database_provider": "local_sqlite",
-            "auth_provider": "local_jwt",
-            "storage_provider": "supabase_storage" if self.is_supabase_configured else "local_filesystem",
+            "mode": "production" if (use_supa and self.is_gemini_configured) else ("supabase_hybrid" if use_supa else "demo_local"),
+            "database_provider": "supabase_postgres" if use_supa else "local_sqlite",
+            "auth_provider": "supabase_auth" if use_supa else "local_jwt",
+            "storage_provider": "supabase_storage" if use_supa else "local_filesystem",
             "ai_provider": "google_gemini" if self.is_gemini_configured else "local_heuristic_demo",
             "gemini_configured": self.is_gemini_configured,
-            "supabase_configured": self.is_supabase_configured,
+            "supabase_configured": use_supa,
         }
 
 

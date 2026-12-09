@@ -1159,11 +1159,21 @@ class DatabaseRepository:
             }
 
 
-_repo_instance: DatabaseRepository | None = None
+_repo_instance: Any = None
 
 
-def get_repository() -> DatabaseRepository:
+def get_repository() -> Any:
     global _repo_instance
     if _repo_instance is None:
-        _repo_instance = DatabaseRepository()
+        settings = get_settings()
+        if settings.is_supabase_configured and settings.app_mode != "local":
+            from app.database.supabase_repository import SupabaseRepository
+
+            _repo_instance = SupabaseRepository(
+                url=settings.supabase_url,
+                service_role_key=settings.supabase_service_role_key,
+                anon_key=settings.supabase_anon_key,
+            )
+        else:
+            _repo_instance = DatabaseRepository()
     return _repo_instance

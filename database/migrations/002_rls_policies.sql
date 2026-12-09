@@ -17,9 +17,9 @@ ALTER TABLE public.agent_activity_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.categories ENABLE ROW LEVEL SECURITY;
 
--- Safe public views: omit private_verification_details, user contact fields, and exact valuable locations
+-- Safe public views with security_invoker = true (Postgres 15+); public browsing API serves redacted columns via FastAPI
 CREATE OR REPLACE VIEW public.public_lost_items
-WITH (security_invoker = false) AS
+WITH (security_invoker = true) AS
 SELECT
     id,
     title,
@@ -40,7 +40,7 @@ FROM public.lost_items
 WHERE status <> 'removed';
 
 CREATE OR REPLACE VIEW public.public_found_items
-WITH (security_invoker = false) AS
+WITH (security_invoker = true) AS
 SELECT
     id,
     title,
@@ -136,6 +136,13 @@ CREATE POLICY "found_items_update_own_or_admin"
         OR EXISTS (SELECT 1 FROM public.admin_roles ar WHERE ar.user_id = (select auth.uid()))
     )
     WITH CHECK (
+        (select auth.uid()) = user_id
+        OR EXISTS (SELECT 1 FROM public.admin_roles ar WHERE ar.user_id = (select auth.uid()))
+    );
+
+CREATE POLICY "found_items_delete_own_or_admin"
+    ON public.found_items FOR DELETE TO authenticated
+    USING (
         (select auth.uid()) = user_id
         OR EXISTS (SELECT 1 FROM public.admin_roles ar WHERE ar.user_id = (select auth.uid()))
     );

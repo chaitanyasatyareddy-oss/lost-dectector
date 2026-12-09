@@ -9,6 +9,7 @@ CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 CREATE OR REPLACE FUNCTION public.set_updated_at()
 RETURNS TRIGGER
 LANGUAGE plpgsql
+SET search_path = ''
 AS $$
 BEGIN
     NEW.updated_at = NOW();
@@ -49,10 +50,7 @@ CREATE TABLE IF NOT EXISTS public.lost_items (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
     title TEXT NOT NULL,
-    category TEXT NOT NULL CHECK (category IN (
-        'Wallet', 'Student ID', 'Phone', 'Laptop', 'Keys', 'Earphones',
-        'Watch', 'Bag', 'Book', 'Water Bottle', 'Glasses', 'Other'
-    )),
+    category TEXT NOT NULL,
     description TEXT NOT NULL,
     color TEXT NOT NULL,
     brand TEXT,
@@ -69,6 +67,7 @@ CREATE TABLE IF NOT EXISTS public.lost_items (
     status TEXT NOT NULL DEFAULT 'open' CHECK (status IN (
         'open', 'match_found', 'verification_in_progress', 'recovered', 'closed', 'removed'
     )),
+    is_demo BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -82,10 +81,7 @@ CREATE TABLE IF NOT EXISTS public.found_items (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
     title TEXT NOT NULL,
-    category TEXT NOT NULL CHECK (category IN (
-        'Wallet', 'Student ID', 'Phone', 'Laptop', 'Keys', 'Earphones',
-        'Watch', 'Bag', 'Book', 'Water Bottle', 'Glasses', 'Other'
-    )),
+    category TEXT NOT NULL,
     description TEXT NOT NULL,
     color TEXT NOT NULL,
     brand TEXT,
@@ -103,6 +99,7 @@ CREATE TABLE IF NOT EXISTS public.found_items (
     status TEXT NOT NULL DEFAULT 'open' CHECK (status IN (
         'open', 'match_found', 'verification_in_progress', 'recovered', 'closed', 'removed'
     )),
+    is_demo BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -270,7 +267,10 @@ CREATE TABLE IF NOT EXISTS public.categories (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- Note: lost_items.category and found_items.category allow admin-managed categories.
+INSERT INTO public.categories (name) VALUES
+    ('Wallet'), ('Student ID'), ('Phone'), ('Laptop'), ('Keys'), ('Earphones'),
+    ('Watch'), ('Bag'), ('Book'), ('Water Bottle'), ('Glasses'), ('Other')
+ON CONFLICT (name) DO NOTHING;
 
 -- Indexes
 CREATE INDEX IF NOT EXISTS idx_lost_items_user_status ON public.lost_items (user_id, status);

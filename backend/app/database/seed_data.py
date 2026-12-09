@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 
 from app.config import get_settings
 from app.database.repository import DatabaseRepository
@@ -47,7 +48,7 @@ def _ensure_demo_thumbnail(filename: str, title: str, bg_hex: str, accent_hex: s
     return str(png_path), file_size, public_url
 
 
-def seed_demo_data(repo: DatabaseRepository) -> None:
+def seed_demo_data(repo: Any) -> None:
     """Idempotently populate demo accounts, 10 lost items, 10 found items, matches, and activity logs."""
     if repo.get_profile_by_email("student@campus.edu") is not None:
         return
@@ -56,42 +57,50 @@ def seed_demo_data(repo: DatabaseRepository) -> None:
     today = now.date()
 
     # Create demo accounts
-    repo.create_profile(
+    owner_prof = repo.create_profile(
         {
             "id": DEMO_OWNER_ID,
             "full_name": "Alex Rivera",
             "email": "student@campus.edu",
             "password_hash": hash_password("Detective123!"),
+            "raw_password": "Detective123!",
             "phone": "+1-555-0142",
             "organization": "State University Campus",
             "student_id": "STU-2026-4419",
             "role": "user",
         }
     )
-    repo.create_profile(
+    finder_prof = repo.create_profile(
         {
             "id": DEMO_FINDER_ID,
             "full_name": "Maya Lin",
             "email": "finder@campus.edu",
             "password_hash": hash_password("Detective123!"),
+            "raw_password": "Detective123!",
             "phone": "+1-555-0188",
             "organization": "State University Campus",
             "student_id": "STU-2026-7821",
             "role": "user",
         }
     )
-    repo.create_profile(
+    admin_prof = repo.create_profile(
         {
             "id": DEMO_ADMIN_ID,
             "full_name": "Inspector Jordan Vance",
             "email": "admin@campus.edu",
             "password_hash": hash_password("AdminPass123!"),
+            "raw_password": "AdminPass123!",
             "phone": "+1-555-0100",
             "organization": "Campus Security & Lost & Found Office",
             "student_id": "STAFF-001",
             "role": "admin",
         }
     )
+    uid_map = {
+        DEMO_OWNER_ID: owner_prof["id"],
+        DEMO_FINDER_ID: finder_prof["id"],
+        DEMO_ADMIN_ID: admin_prof["id"],
+    }
 
     lost_specs = [
         {
@@ -518,10 +527,11 @@ def seed_demo_data(repo: DatabaseRepository) -> None:
             fp = _compute_image_fingerprint(Path(path))
         except Exception:
             fp = None
+        mapped_uid = uid_map.get(spec["user_id"], spec["user_id"])
         repo.create_lost_item(
             {
                 "id": spec["id"],
-                "user_id": spec["user_id"],
+                "user_id": mapped_uid,
                 "title": spec["title"],
                 "category": spec["category"],
                 "description": spec["description"],
@@ -563,7 +573,7 @@ def seed_demo_data(repo: DatabaseRepository) -> None:
                     "visual_characteristics": [spec["distinctive_features_public"]],
                     "mode": "demo_seed",
                 },
-                "uploaded_by": spec["user_id"],
+                "uploaded_by": mapped_uid,
             }
         )
 
@@ -574,10 +584,11 @@ def seed_demo_data(repo: DatabaseRepository) -> None:
             fp = _compute_image_fingerprint(Path(path))
         except Exception:
             fp = None
+        mapped_uid = uid_map.get(spec["user_id"], spec["user_id"])
         repo.create_found_item(
             {
                 "id": spec["id"],
-                "user_id": spec["user_id"],
+                "user_id": mapped_uid,
                 "title": spec["title"],
                 "category": spec["category"],
                 "description": spec["description"],
@@ -620,7 +631,7 @@ def seed_demo_data(repo: DatabaseRepository) -> None:
                     "visual_characteristics": [spec["distinctive_features_public"]],
                     "mode": "demo_seed",
                 },
-                "uploaded_by": spec["user_id"],
+                "uploaded_by": mapped_uid,
             }
         )
 
@@ -696,11 +707,13 @@ def seed_demo_data(repo: DatabaseRepository) -> None:
     )
 
     # Seed recovery records
+    owner_uid = uid_map[DEMO_OWNER_ID]
+    finder_uid = uid_map[DEMO_FINDER_ID]
     repo.upsert_recovery_request(
         {
             "match_id": wallet_match["id"],
-            "lost_owner_id": DEMO_OWNER_ID,
-            "finder_id": DEMO_FINDER_ID,
+            "lost_owner_id": owner_uid,
+            "finder_id": finder_uid,
             "status": "Match Found",
             "handover_location_private": "Central Library Security & Help Desk",
         }
@@ -708,8 +721,8 @@ def seed_demo_data(repo: DatabaseRepository) -> None:
     repo.upsert_recovery_request(
         {
             "match_id": airpods_match["id"],
-            "lost_owner_id": DEMO_OWNER_ID,
-            "finder_id": DEMO_FINDER_ID,
+            "lost_owner_id": owner_uid,
+            "finder_id": finder_uid,
             "status": "Verification In Progress",
             "handover_location_private": "Student Union Desk Room 104",
         }
@@ -717,8 +730,8 @@ def seed_demo_data(repo: DatabaseRepository) -> None:
     repo.upsert_recovery_request(
         {
             "match_id": hydro_match["id"],
-            "lost_owner_id": DEMO_OWNER_ID,
-            "finder_id": DEMO_FINDER_ID,
+            "lost_owner_id": owner_uid,
+            "finder_id": finder_uid,
             "status": "Successfully Recovered",
             "handover_location_private": "Athletic Complex Front Desk",
             "owner_confirmed": True,
@@ -730,7 +743,7 @@ def seed_demo_data(repo: DatabaseRepository) -> None:
     repo.create_verification_questions(
         {
             "match_id": airpods_match["id"],
-            "claimant_id": DEMO_OWNER_ID,
+            "claimant_id": owner_uid,
             "questions": [
                 {
                     "id": "q1",
@@ -756,7 +769,7 @@ def seed_demo_data(repo: DatabaseRepository) -> None:
     # Seed sample notifications
     repo.create_notification(
         {
-            "user_id": DEMO_OWNER_ID,
+            "user_id": owner_uid,
             "match_id": wallet_match["id"],
             "event_type": "potential_match_found",
             "title": "Potential Match Found: Black Leather Wallet (Demo)",
@@ -766,7 +779,7 @@ def seed_demo_data(repo: DatabaseRepository) -> None:
     )
     repo.create_notification(
         {
-            "user_id": DEMO_OWNER_ID,
+            "user_id": owner_uid,
             "match_id": airpods_match["id"],
             "event_type": "verification_required",
             "title": "Ownership Verification Required: AirPods Pro (Demo)",
@@ -776,7 +789,7 @@ def seed_demo_data(repo: DatabaseRepository) -> None:
     )
     repo.create_notification(
         {
-            "user_id": DEMO_FINDER_ID,
+            "user_id": finder_uid,
             "match_id": wallet_match["id"],
             "event_type": "finder_match_alert",
             "title": "Possible Owner Located for Found Black Wallet (Demo)",
