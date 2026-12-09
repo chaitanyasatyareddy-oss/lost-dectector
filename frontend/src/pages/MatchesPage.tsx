@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { AlertTriangle, CheckCircle2, Flag, ShieldCheck, Sparkles, XCircle } from 'lucide-react';
-import { api } from '../services/api';
+import { AlertTriangle, CheckCircle2, Flag, ShieldCheck, Sparkles, Tag, XCircle } from 'lucide-react';
+import { api, ApiError, resolveMediaUrl } from '../services/api';
 import type { ItemMatch } from '../types';
 
 const CONFIDENCE_BADGE: Record<string, string> = {
@@ -17,6 +17,7 @@ export const MatchesPage: React.FC = () => {
   const [selected, setSelected] = useState<ItemMatch | null>(null);
   const [loading, setLoading] = useState(true);
   const [actionBusy, setActionBusy] = useState(false);
+  const [error, setError] = useState('');
 
   const loadMatches = async () => {
     setLoading(true);
@@ -40,9 +41,12 @@ export const MatchesPage: React.FC = () => {
 
   const handleStartVerification = async (id: string) => {
     setActionBusy(true);
+    setError('');
     try {
       await api.post('/api/verification/start', { match_id: id });
       navigate(`/verification/${id}`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to start verification.');
     } finally {
       setActionBusy(false);
     }
@@ -50,9 +54,12 @@ export const MatchesPage: React.FC = () => {
 
   const handleDecision = async (id: string, action: 'reject' | 'report_incorrect') => {
     setActionBusy(true);
+    setError('');
     try {
       await api.post(`/api/matches/${id}/decision`, { action, reason: `User selected ${action}` });
       await loadMatches();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to update match status.');
     } finally {
       setActionBusy(false);
     }
@@ -118,6 +125,40 @@ export const MatchesPage: React.FC = () => {
                   <div className="text-2xl font-extrabold text-blue-600 dark:text-blue-400">{selected.overall_score}/100</div>
                   <div className="text-xs text-slate-500">{selected.confidence_level} Confidence</div>
                 </div>
+              </div>
+
+              {error && (
+                <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-500">{error}</div>
+              )}
+
+              {/* Side-by-side Visual Comparison */}
+              <div className="grid gap-3 sm:grid-cols-2">
+                {[
+                  { label: 'Lost Item Report', item: selected.lost_item, badge: 'bg-rose-500/15 text-rose-500' },
+                  { label: 'Found Item Report', item: selected.found_item, badge: 'bg-emerald-500/15 text-emerald-500' },
+                ].map((side) => {
+                  const imgUrl = side.item?.images?.[0]?.public_url ? resolveMediaUrl(side.item.images[0].public_url) : null;
+                  return (
+                    <div key={side.label} className="rounded-xl border border-slate-200/70 p-3 dark:border-slate-800">
+                      <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${side.badge}`}>
+                        {side.label}
+                      </span>
+                      <div className="mt-2 h-28 w-full overflow-hidden rounded-lg bg-slate-900">
+                        {imgUrl ? (
+                          <img src={imgUrl} alt={side.item?.title || side.label} className="h-full w-full object-cover" />
+                        ) : (
+                          <div className="flex h-full items-center justify-center text-xs text-slate-500">
+                            <Tag className="mr-1.5 h-4 w-4" /> No Photo
+                          </div>
+                        )}
+                      </div>
+                      <div className="mt-2 text-xs font-bold text-slate-900 dark:text-white">{side.item?.title}</div>
+                      <div className="text-[11px] text-slate-500">
+                        {side.item?.color} {side.item?.brand ? `• ${side.item.brand}` : ''} • {side.item?.campus_zone}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">

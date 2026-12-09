@@ -15,6 +15,7 @@ ALTER TABLE public.recovery_requests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.agent_activity_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.categories ENABLE ROW LEVEL SECURITY;
 
 -- Safe public views: omit private_verification_details, user contact fields, and exact valuable locations
 CREATE OR REPLACE VIEW public.public_lost_items
@@ -230,3 +231,13 @@ CREATE POLICY "agent_activity_logs_select_auth"
 CREATE POLICY "audit_logs_select_admin"
     ON public.audit_logs FOR SELECT TO authenticated
     USING (EXISTS (SELECT 1 FROM public.admin_roles ar WHERE ar.user_id = (select auth.uid())));
+
+-- 13. categories
+CREATE POLICY "categories_select_public"
+    ON public.categories FOR SELECT TO anon, authenticated
+    USING (TRUE);
+
+CREATE POLICY "categories_admin_manage"
+    ON public.categories FOR ALL TO authenticated
+    USING (EXISTS (SELECT 1 FROM public.admin_roles ar WHERE ar.user_id = (select auth.uid())))
+    WITH CHECK (EXISTS (SELECT 1 FROM public.admin_roles ar WHERE ar.user_id = (select auth.uid())));

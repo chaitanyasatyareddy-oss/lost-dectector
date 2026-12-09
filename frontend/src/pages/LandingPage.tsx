@@ -68,6 +68,7 @@ export const LandingPage: React.FC = () => {
           <nav className="hidden items-center gap-7 text-sm font-medium text-slate-600 dark:text-slate-300 md:flex">
             <a href="#how-it-works" className="hover:text-blue-600 dark:hover:text-blue-400">How It Works</a>
             <a href="#agents" className="hover:text-blue-600 dark:hover:text-blue-400">AI Agents</a>
+            <a href="#features" className="hover:text-blue-600 dark:hover:text-blue-400">Features</a>
             <Link to="/browse" className="hover:text-blue-600 dark:hover:text-blue-400">Browse Items</Link>
             <Link to="/agents" className="hover:text-blue-600 dark:hover:text-blue-400">Agent Monitor</Link>
           </nav>
@@ -266,6 +267,61 @@ export const LandingPage: React.FC = () => {
                 <h3 className="mt-4 font-bold text-slate-900 dark:text-white">{ag.name}</h3>
                 <div className="text-xs font-medium text-purple-600 dark:text-purple-400">{ag.role}</div>
                 <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-400">{ag.desc}</p>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Features Section */}
+      <section id="features" className="mx-auto max-w-7xl px-4 py-12 lg:px-8">
+        <div className="text-center">
+          <h2 className="text-3xl font-bold text-slate-900 dark:text-white">Platform Security &amp; Intelligence Features</h2>
+          <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+            Engineered for campus privacy, explainable AI decisions, and verified item recovery.
+          </p>
+        </div>
+        <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {[
+            {
+              title: 'Privacy-First Redaction',
+              desc: 'Phone numbers, emails, student IDs, private verification notes, and high-value found locations are stripped from public listings.',
+              icon: Lock,
+            },
+            {
+              title: 'Gemini Vision + Perceptual Hashing',
+              desc: 'Extracts dominant colors, brands, and visual traits using Google Gemini Vision or Pillow perceptual dHash fallback.',
+              icon: Eye,
+            },
+            {
+              title: 'Explainable Weighted Scoring',
+              desc: 'Every candidate match breaks down Visual (35%), Description (25%), Category/Color (15%), Location (15%), and Time (10%).',
+              icon: Sparkles,
+            },
+            {
+              title: 'Zero-Leak Verification Questions',
+              desc: 'Verification tests claimants against private owner/finder records and flags generic or suspicious responses for admin review.',
+              icon: ShieldCheck,
+            },
+            {
+              title: 'Deduplicated Smart Alerts',
+              desc: 'Deterministic deduplication prevents alert spam while notifying owners and finders across in-app, email, and SMS hooks.',
+              icon: Bell,
+            },
+            {
+              title: 'Dual-Confirmed Safe Handover',
+              desc: 'Schedules campus security desk pickups and requires both owner and finder confirmation before closing recovery.',
+              icon: CheckCircle2,
+            },
+          ].map((feat) => {
+            const Icon = feat.icon;
+            return (
+              <div key={feat.title} className="glass-card p-6">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-purple-600/15 text-purple-600 dark:text-purple-400">
+                  <Icon className="h-5 w-5" />
+                </div>
+                <h3 className="mt-4 font-bold text-slate-900 dark:text-white">{feat.title}</h3>
+                <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-400">{feat.desc}</p>
               </div>
             );
           })}

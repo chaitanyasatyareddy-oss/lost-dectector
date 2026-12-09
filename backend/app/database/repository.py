@@ -278,8 +278,25 @@ class DatabaseRepository:
                     ip_address TEXT,
                     created_at TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS categories (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL UNIQUE,
+                    is_active INTEGER NOT NULL DEFAULT 1,
+                    created_at TEXT NOT NULL
+                );
                 """
             )
+            default_categories = [
+                "Wallet", "Student ID", "Phone", "Laptop", "Keys", "Earphones",
+                "Watch", "Bag", "Book", "Water Bottle", "Glasses", "Other"
+            ]
+            now = utcnow_iso()
+            for cat in default_categories:
+                conn.execute(
+                    "INSERT OR IGNORE INTO categories (id, name, is_active, created_at) VALUES (?, ?, 1, ?)",
+                    (str(uuid.uuid4()), cat, now),
+                )
 
     # ------------------------------------------------------------------
     # Profiles & Auth
@@ -497,26 +514,26 @@ class DatabaseRepository:
         params: list[Any] = []
 
         if not include_removed:
-            clauses.append("status != 'removed'")
+            clauses.append("t.status != 'removed'")
         if user_id:
-            clauses.append("user_id = ?")
+            clauses.append("t.user_id = ?")
             params.append(user_id)
         if category and category != "All":
-            clauses.append("category = ?")
+            clauses.append("t.category = ?")
             params.append(category)
         if color and color != "All":
-            clauses.append("LOWER(color) LIKE ?")
+            clauses.append("LOWER(t.color) LIKE ?")
             params.append(f"%{color.lower()}%")
         if location and location != "All":
-            clauses.append(f"(LOWER({loc_col}) LIKE ? OR LOWER(COALESCE(campus_zone, '')) LIKE ?)")
+            clauses.append(f"(LOWER(t.{loc_col}) LIKE ? OR LOWER(COALESCE(t.campus_zone, '')) LIKE ?)")
             params.extend([f"%{location.lower()}%", f"%{location.lower()}%"])
         if date_from:
-            clauses.append(f"{date_col} >= ?")
+            clauses.append(f"t.{date_col} >= ?")
             params.append(date_from)
         if search:
             q = f"%{search.lower()}%"
             clauses.append(
-                "(LOWER(title) LIKE ? OR LOWER(description) LIKE ? OR LOWER(COALESCE(brand, '')) LIKE ? OR LOWER(color) LIKE ?)"
+                "(LOWER(t.title) LIKE ? OR LOWER(t.description) LIKE ? OR LOWER(COALESCE(t.brand, '')) LIKE ? OR LOWER(t.color) LIKE ?)"
             )
             params.extend([q, q, q, q])
 
@@ -524,7 +541,7 @@ class DatabaseRepository:
         offset = max(0, (page - 1) * limit)
 
         with self._lock, self._connect() as conn:
-            total = conn.execute(f"SELECT COUNT(*) FROM {table} {where_sql}", params).fetchone()[0]
+            total = conn.execute(f"SELECT COUNT(*) FROM {table} t {where_sql}", params).fetchone()[0]
             if sort == "match_score":
                 match_fk = "lost_item_id" if item_type == "lost" else "found_item_id"
                 rows = conn.execute(
@@ -532,7 +549,7 @@ class DatabaseRepository:
                     SELECT t.*, COALESCE(MAX(m.overall_score), 0) AS top_match_score
                     FROM {table} t
                     LEFT JOIN item_matches m ON m.{match_fk} = t.id
-                    {where_sql.replace('status', 't.status').replace('user_id', 't.user_id').replace('category', 't.category')}
+                    {where_sql}
                     GROUP BY t.id
                     ORDER BY top_match_score DESC, t.created_at DESC
                     LIMIT ? OFFSET ?
@@ -541,7 +558,7 @@ class DatabaseRepository:
                 ).fetchall()
             else:
                 rows = conn.execute(
-                    f"SELECT * FROM {table} {where_sql} ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                    f"SELECT t.* FROM {table} t {where_sql} ORDER BY t.created_at DESC LIMIT ? OFFSET ?",
                     params + [limit, offset],
                 ).fetchall()
 
@@ -1032,6 +1049,64 @@ class DatabaseRepository:
                 """,
                 (str(uuid.uuid4()), actor_id, action, target_type, target_id, json.dumps(details or {}), ip_address, utcnow_iso()),
             )
+
+    def list_categories(self, active_only: bool = False) -> list[dict[str, Any]]:
+        with self._lock, self._connect() as conn:
+            if active_only:
+                rows = conn.execute("SELECT * FROM categories WHERE is_active = 1 ORDER BY name ASC").fetchall()
+            else:
+                rows = conn.execute("SELECT * FROM categories ORDER BY name ASC").fetchall()
+            out = []
+            for r in rows:
+                d = dict(r)
+                d["is_active"] = bool(d["is_active"])
+                out.append(d)
+            return out
+
+    def create_category(self, name: str) -> dict[str, Any]:
+        cat_id = str(uuid.uuid4())
+        now = utcnow_iso()
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                "INSERT INTO categories (id, name, is_active, created_at) VALUES (?, ?, 1, ?)",
+                (cat_id, name.strip(), now),
+            )
+            row = conn.execute("SELECT * FROM categories WHERE id = ?", (cat_id,)).fetchone()
+            d = dict(row)
+            d["is_active"] = bool(d["is_active"])
+            return d
+
+    def update_category(self, cat_id: str, is_active: bool) -> dict[str, Any] | None:
+        with self._lock, self._connect() as conn:
+            conn.execute("UPDATE categories SET is_active = ? WHERE id = ?", (1 if is_active else 0, cat_id))
+            row = conn.execute("SELECT * FROM categories WHERE id = ?", (cat_id,)).fetchone()
+            if not row:
+                return None
+            d = dict(row)
+            d["is_active"] = bool(d["is_active"])
+            return d
+
+    def upload_to_supabase_storage(self, object_path: str, data: bytes, mime_type: str) -> str | None:
+        if not self._supabase_client:
+            return None
+        settings = get_settings()
+        try:
+            bucket = settings.supabase_storage_bucket
+            self._supabase_client.storage.from_(bucket).upload(
+                object_path, data, {"content-type": mime_type, "upsert": "true"}
+            )
+            return self._supabase_client.storage.from_(bucket).get_public_url(object_path)
+        except Exception:
+            return None
+
+    def delete_from_supabase_storage(self, object_path: str) -> None:
+        if not self._supabase_client:
+            return
+        settings = get_settings()
+        try:
+            self._supabase_client.storage.from_(settings.supabase_storage_bucket).remove([object_path])
+        except Exception:
+            pass
 
     def list_audit_logs(self, limit: int = 100) -> list[dict[str, Any]]:
         with self._lock, self._connect() as conn:

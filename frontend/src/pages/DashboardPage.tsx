@@ -32,29 +32,30 @@ export const DashboardPage: React.FC = () => {
     found_items: [],
   });
   const [recoveries, setRecoveries] = useState<RecoveryRecord[]>([]);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    api
-      .get<{
-        stats: Record<string, unknown>;
-        recent_agent_activity: AgentTimelineEvent[];
-        recent_notifications: NotificationItem[];
-      }>('/api/dashboard/summary')
-      .then((res) => {
-        setStats(res.stats);
-        setRecentActivity(res.recent_agent_activity || []);
-        setNotifications(res.recent_notifications || []);
-      })
-      .catch(() => {});
-
-    api.get<{ matches: ItemMatch[] }>('/api/matches').then((r) => setMatches(r.matches || [])).catch(() => {});
-    api.get<{ items: ItemRecord[] }>('/api/items/lost?limit=6').then((r) => setLostItems(r.items || [])).catch(() => {});
-    api.get<{ items: ItemRecord[] }>('/api/items/found?limit=6').then((r) => setFoundItems(r.items || [])).catch(() => {});
-    api
-      .get<{ lost_items: ItemRecord[]; found_items: ItemRecord[] }>('/api/items/my')
-      .then((r) => setMyItems(r))
-      .catch(() => {});
-    api.get<{ recoveries: RecoveryRecord[] }>('/api/recovery').then((r) => setRecoveries(r.recoveries || [])).catch(() => {});
+    setLoading(true);
+    Promise.allSettled([
+      api
+        .get<{
+          stats: Record<string, unknown>;
+          recent_agent_activity: AgentTimelineEvent[];
+          recent_notifications: NotificationItem[];
+        }>('/api/dashboard/summary')
+        .then((res) => {
+          setStats(res.stats);
+          setRecentActivity(res.recent_agent_activity || []);
+          setNotifications(res.recent_notifications || []);
+        }),
+      api.get<{ matches: ItemMatch[] }>('/api/matches').then((r) => setMatches(r.matches || [])),
+      api.get<{ items: ItemRecord[] }>('/api/items/lost?limit=6').then((r) => setLostItems(r.items || [])),
+      api.get<{ items: ItemRecord[] }>('/api/items/found?limit=6').then((r) => setFoundItems(r.items || [])),
+      api
+        .get<{ lost_items: ItemRecord[]; found_items: ItemRecord[] }>('/api/items/my')
+        .then((r) => setMyItems(r)),
+      api.get<{ recoveries: RecoveryRecord[] }>('/api/recovery').then((r) => setRecoveries(r.recoveries || [])),
+    ]).finally(() => setLoading(false));
   }, []);
 
   const kpis = [
@@ -203,39 +204,51 @@ export const DashboardPage: React.FC = () => {
         </div>
 
         <div className="mt-5">
-          {tab === 'matches' && (
+          {loading ? (
             <div className="grid gap-4 md:grid-cols-2">
-              {matches.map((m) => (
-                <Link key={m.id} to={`/matches/${m.id}`} className="glass-card p-5 hover:border-blue-500/50">
-                  <div className="flex items-center justify-between">
-                    <span className="rounded-full bg-purple-500/15 px-2.5 py-0.5 text-xs font-semibold text-purple-500">
-                      {m.confidence_level} Confidence
-                    </span>
-                    <span className="text-lg font-extrabold text-blue-600 dark:text-blue-400">{m.overall_score}/100</span>
-                  </div>
-                  <div className="mt-3 text-sm font-bold text-slate-900 dark:text-white">
-                    {m.lost_item?.title} ↔ {m.found_item?.title}
-                  </div>
-                  <p className="mt-1 text-xs text-slate-500">{m.matching_reasons?.[0]}</p>
-                  <div className="mt-3 text-xs font-semibold text-blue-500">Inspect Match &amp; Verify →</div>
-                </Link>
+              {[1, 2].map((n) => (
+                <div key={n} className="glass-card h-36 animate-pulse" />
               ))}
+            </div>
+          ) : tab === 'matches' && (
+            <div className="grid gap-4 md:grid-cols-2">
+              {matches.length === 0 ? (
+                <div className="col-span-full glass-card p-8 text-center text-sm text-slate-500">
+                  No candidate matches yet. Submit a lost or found item to activate the Smart Matching Agent.
+                </div>
+              ) : (
+                matches.map((m) => (
+                  <Link key={m.id} to={`/matches/${m.id}`} className="glass-card p-5 hover:border-blue-500/50">
+                    <div className="flex items-center justify-between">
+                      <span className="rounded-full bg-purple-500/15 px-2.5 py-0.5 text-xs font-semibold text-purple-500">
+                        {m.confidence_level} Confidence
+                      </span>
+                      <span className="text-lg font-extrabold text-blue-600 dark:text-blue-400">{m.overall_score}/100</span>
+                    </div>
+                    <div className="mt-3 text-sm font-bold text-slate-900 dark:text-white">
+                      {m.lost_item?.title} ↔ {m.found_item?.title}
+                    </div>
+                    <p className="mt-1 text-xs text-slate-500">{m.matching_reasons?.[0]}</p>
+                    <div className="mt-3 text-xs font-semibold text-blue-500">Inspect Match &amp; Verify →</div>
+                  </Link>
+                ))
+              )}
             </div>
           )}
 
-          {tab === 'lost' && (
+          {!loading && tab === 'lost' && (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {lostItems.map((it) => <ItemCard key={it.id} item={it} type="lost" />)}
             </div>
           )}
 
-          {tab === 'found' && (
+          {!loading && tab === 'found' && (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {foundItems.map((it) => <ItemCard key={it.id} item={it} type="found" />)}
             </div>
           )}
 
-          {tab === 'my' && (
+          {!loading && tab === 'my' && (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {myItems.lost_items.map((it) => <ItemCard key={it.id} item={it} type="lost" />)}
               {myItems.found_items.map((it) => <ItemCard key={it.id} item={it} type="found" />)}
@@ -247,17 +260,23 @@ export const DashboardPage: React.FC = () => {
             </div>
           )}
 
-          {tab === 'recoveries' && (
+          {!loading && tab === 'recoveries' && (
             <div className="space-y-3">
-              {recoveries.map((rec) => (
-                <Link key={rec.id} to={`/recovery/${rec.id}`} className="glass-card flex items-center justify-between p-4 hover:border-blue-500/40">
-                  <div>
-                    <div className="font-semibold text-slate-900 dark:text-white">{rec.item_title}</div>
-                    <div className="text-xs text-slate-500">{rec.category} • Status: {rec.status}</div>
-                  </div>
-                  <span className="rounded-xl bg-blue-600/15 px-3 py-1 text-xs font-semibold text-blue-500">Track →</span>
-                </Link>
-              ))}
+              {recoveries.length === 0 ? (
+                <div className="glass-card p-8 text-center text-sm text-slate-500">
+                  No active recovery records yet. Start verification on a potential match to coordinate recovery.
+                </div>
+              ) : (
+                recoveries.map((rec) => (
+                  <Link key={rec.id} to={`/recovery/${rec.id}`} className="glass-card flex items-center justify-between p-4 hover:border-blue-500/40">
+                    <div>
+                      <div className="font-semibold text-slate-900 dark:text-white">{rec.item_title}</div>
+                      <div className="text-xs text-slate-500">{rec.category} • Status: {rec.status}</div>
+                    </div>
+                    <span className="rounded-xl bg-blue-600/15 px-3 py-1 text-xs font-semibold text-blue-500">Track →</span>
+                  </Link>
+                ))
+              )}
             </div>
           )}
         </div>

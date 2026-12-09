@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertCircle,
@@ -11,12 +11,24 @@ import {
   UploadCloud,
 } from 'lucide-react';
 import { api, ApiError } from '../services/api';
-import { CAMPUS_ZONES, ITEM_CATEGORIES, type ItemCategory } from '../types';
+import { CAMPUS_ZONES, ITEM_CATEGORIES } from '../types';
 
 export const ReportItemPage: React.FC<{ mode: 'lost' | 'found' }> = ({ mode }) => {
   const isLost = mode === 'lost';
   const [title, setTitle] = useState('');
-  const [category, setCategory] = useState<ItemCategory>('Wallet');
+  const [category, setCategory] = useState<string>('Wallet');
+  const [categories, setCategories] = useState<string[]>(ITEM_CATEGORIES);
+
+  useEffect(() => {
+    api
+      .get<{ categories: Array<{ name: string }> }>('/api/items/categories')
+      .then((res) => {
+        if (res.categories?.length) {
+          setCategories(res.categories.map((c) => c.name));
+        }
+      })
+      .catch(() => {});
+  }, []);
   const [description, setDescription] = useState('');
   const [color, setColor] = useState('');
   const [brand, setBrand] = useState('');
@@ -261,10 +273,10 @@ export const ReportItemPage: React.FC<{ mode: 'lost' | 'found' }> = ({ mode }) =
             <label className="text-xs font-semibold">Category *</label>
             <select
               value={category}
-              onChange={(e) => setCategory(e.target.value as ItemCategory)}
+              onChange={(e) => setCategory(e.target.value)}
               className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-900"
             >
-              {ITEM_CATEGORIES.map((c) => (
+              {categories.map((c) => (
                 <option key={c} value={c}>{c}</option>
               ))}
             </select>

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Activity, AlertTriangle, CheckCircle2, Clock, Cpu, Loader2, Play } from 'lucide-react';
+import { Activity, AlertTriangle, CheckCircle2, Clock, Cpu, Loader2, Play, XCircle } from 'lucide-react';
 import { api } from '../services/api';
 import type { AgentStatusCard, AgentTimelineEvent } from '../types';
 
@@ -16,6 +16,7 @@ export const AgentMonitorPage: React.FC = () => {
   const [timeline, setTimeline] = useState<AgentTimelineEvent[]>([]);
   const [runningDemo, setRunningDemo] = useState(false);
   const [demoNotice, setDemoNotice] = useState('');
+  const [statusFilter, setStatusFilter] = useState<string>('All');
 
   const load = async () => {
     const res = await api.get<{ agents: AgentStatusCard[]; timeline: AgentTimelineEvent[] }>('/api/agents/activity');
@@ -107,11 +108,20 @@ export const AgentMonitorPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="mt-4 flex items-center justify-between border-t border-slate-200/70 pt-3 text-[11px] text-slate-500 dark:border-slate-800">
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70 pt-3 text-[11px] text-slate-500 dark:border-slate-800">
               <span className="flex items-center gap-1">
                 <Clock className="h-3.5 w-3.5" /> {ag.duration_ms} ms
               </span>
               <div className="flex items-center gap-2">
+                {ag.status === 'Failed' ? (
+                  <span className="inline-flex items-center gap-1 font-semibold text-rose-500">
+                    <XCircle className="h-3.5 w-3.5" /> Failed
+                  </span>
+                ) : ag.status === 'Completed' ? (
+                  <span className="inline-flex items-center gap-1 font-semibold text-emerald-500">
+                    <CheckCircle2 className="h-3.5 w-3.5" /> Success
+                  </span>
+                ) : null}
                 {ag.needs_human_approval && (
                   <span className="inline-flex items-center gap-1 text-amber-500 font-semibold">
                     <AlertTriangle className="h-3.5 w-3.5" /> Human Approval
@@ -126,11 +136,27 @@ export const AgentMonitorPage: React.FC = () => {
 
       {/* Real-Time Workflow Timeline */}
       <div className="glass-card p-6">
-        <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
-          <Activity className="h-4 w-4 text-blue-500" /> Orchestration Execution Timeline
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
+            <Activity className="h-4 w-4 text-blue-500" /> Orchestration Execution Timeline
+          </div>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs dark:border-slate-700 dark:bg-slate-900"
+          >
+            <option value="All">All Statuses</option>
+            <option value="Completed">Completed</option>
+            <option value="Needs Review">Needs Review</option>
+            <option value="Waiting">Waiting</option>
+            <option value="Failed">Failed</option>
+          </select>
         </div>
         <div className="mt-4 space-y-2.5">
-          {timeline.slice(0, 16).map((ev) => (
+          {timeline
+            .filter((ev) => statusFilter === 'All' || ev.status === statusFilter)
+            .slice(0, 20)
+            .map((ev) => (
             <div
               key={ev.id}
               className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/70 px-4 py-2.5 text-xs dark:border-slate-800"

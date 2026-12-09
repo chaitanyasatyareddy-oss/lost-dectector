@@ -13,7 +13,12 @@ from app.agents.image_detective import ImageDetectiveAgent
 from app.agents.orchestrator import get_orchestrator
 from app.config import get_settings
 from app.database.repository import DatabaseRepository, get_repository
-from app.schemas.models import AIDescriptionHelperRequest, FoundItemCreate, LostItemCreate
+from app.schemas.models import (
+    AIDescriptionHelperRequest,
+    FoundItemCreate,
+    LostItemCreate,
+    UserItemStatusRequest,
+)
 from app.utils.security import (
     get_optional_user_payload,
     redact_private_item_fields,
@@ -204,6 +209,13 @@ def list_found_items(
     return result
 
 
+@router.get("/categories")
+def list_public_categories(
+    repo: DatabaseRepository = Depends(get_repository),
+) -> dict[str, Any]:
+    return {"categories": repo.list_categories(active_only=True)}
+
+
 @router.get("/my")
 def my_items(
     auth: dict[str, Any] = Depends(require_auth_payload),
@@ -285,12 +297,15 @@ async def upload_item_image(
         raise HTTPException(status_code=400, detail="Uploaded file is not a valid image.") from exc
 
     vision = ImageDetectiveAgent().analyze_item(item, [str(dest)])
+    object_key = f"{auth['sub']}/{filename}"
+    supabase_public_url = repo.upload_to_supabase_storage(object_key, raw, mime)
+    public_url = supabase_public_url or f"/uploads/{auth['sub']}/{filename}"
     image_record = repo.create_item_image(
         {
             "item_type": item_type,
             "item_id": item_id,
             "storage_path": str(dest),
-            "public_url": f"/uploads/{auth['sub']}/{filename}",
+            "public_url": public_url,
             "mime_type": mime,
             "file_size": len(raw),
             "ai_vision_analysis": vision,
@@ -318,9 +333,30 @@ def delete_item_image(
         raise HTTPException(status_code=404, detail="Image not found.")
     if img["uploaded_by"] != auth["sub"] and auth.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Not authorized to delete this image.")
-    Path(img["storage_path"]).unlink(missing_ok=True)
+    local_path = Path(img["storage_path"])
+    local_path.unlink(missing_ok=True)
+    repo.delete_from_supabase_storage(f"{img['uploaded_by']}/{local_path.name}")
     repo.delete_image(image_id)
     return {"deleted": True, "image_id": image_id}
+
+
+@router.patch("/{item_type}/{item_id}/status")
+def update_own_item_status(
+    item_type: Literal["lost", "found"],
+    item_id: str,
+    payload: UserItemStatusRequest,
+    auth: dict[str, Any] = Depends(require_auth_payload),
+    repo: DatabaseRepository = Depends(get_repository),
+) -> dict[str, Any]:
+    item = repo.get_lost_item(item_id) if item_type == "lost" else repo.get_found_item(item_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Item report not found.")
+    if item["user_id"] != auth["sub"] and auth.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="You can only update your own reports.")
+    repo.update_item_status(item_type, item_id, payload.status)
+    repo.log_audit(auth["sub"], f"user_item_{payload.status}", f"{item_type}_items", item_id, {})
+    updated = repo.get_lost_item(item_id) if item_type == "lost" else repo.get_found_item(item_id)
+    return {"item": updated}
 
 
 @router.post("/ai-description")
@@ -329,10 +365,28 @@ def generate_ai_description(
     _auth: dict[str, Any] = Depends(require_auth_payload),
 ) -> dict[str, Any]:
     """AI Description Generator helper for reporting lost or found items cleanly."""
+    settings = get_settings()
+    if settings.is_gemini_configured:
+        try:
+            from google import genai
+
+            client = genai.Client(api_key=settings.gemini_api_key)
+            prompt = (
+                f"Write a concise, privacy-safe 2-sentence public lost-and-found description for: "
+                f"Title={payload.title}, Category={payload.category}, Color={payload.color}, "
+                f"Brand={payload.brand or 'Unknown'}, Keywords={payload.keywords or 'None'}. "
+                "Do not include personal IDs or secret markings."
+            )
+            resp = client.models.generate_content(model=settings.gemini_model, contents=prompt)
+            if resp.text:
+                return {"suggested_description": resp.text.strip(), "mode": "gemini_ai"}
+        except Exception:
+            pass
+
     brand_part = f"{payload.brand} " if payload.brand else ""
     keywords_part = f" Notable details: {payload.keywords.strip()}." if payload.keywords else ""
     suggestion = (
         f"{payload.color} {brand_part}{payload.category.lower()} ({payload.title}).{keywords_part} "
         "Please keep unique private markings in the protected verification field rather than the public summary."
     )
-    return {"suggested_description": suggestion}
+    return {"suggested_description": suggestion, "mode": "template"}

@@ -9,7 +9,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from app.agents.notification_agent import NotificationAgent
 from app.database.repository import DatabaseRepository, get_repository
 from app.schemas.models import (
+    AdminCategoryCreateRequest,
+    AdminCategoryToggleRequest,
     AdminItemActionRequest,
+    AdminMatchDecisionRequest,
     AdminRoleUpdateRequest,
     AdminVerificationDecisionRequest,
 )
@@ -50,6 +53,20 @@ def get_admin_dashboard(
     verifications = repo.list_verification_responses()
     recoveries = repo.list_recoveries(is_admin=True)
     audit_logs = repo.list_audit_logs(limit=60)
+    categories = repo.list_categories()
+    agent_activity = repo.list_agent_activity(limit=30)
+
+    enriched_matches = []
+    for m in matches:
+        li = repo.get_lost_item(m["lost_item_id"])
+        fi = repo.get_found_item(m["found_item_id"])
+        enriched_matches.append(
+            {
+                **m,
+                "lost_title": li["title"] if li else "Lost Item",
+                "found_title": fi["title"] if fi else "Found Item",
+            }
+        )
 
     enriched_verifications = []
     for vr in verifications:
@@ -71,9 +88,11 @@ def get_admin_dashboard(
         "users": users,
         "lost_items": lost,
         "found_items": found,
-        "matches": matches,
+        "matches": enriched_matches,
         "verifications": enriched_verifications,
         "recoveries": recoveries,
+        "categories": categories,
+        "agent_activity": agent_activity,
         "audit_logs": audit_logs,
     }
 
@@ -179,3 +198,66 @@ def get_audit_logs(
     repo: DatabaseRepository = Depends(get_repository),
 ) -> dict[str, Any]:
     return {"audit_logs": repo.list_audit_logs(limit=100)}
+
+
+@router.post("/matches/{match_id}/decision")
+def admin_review_match(
+    match_id: str,
+    payload: AdminMatchDecisionRequest,
+    admin: dict[str, Any] = Depends(require_admin),
+    repo: DatabaseRepository = Depends(get_repository),
+) -> dict[str, Any]:
+    match = repo.get_match(match_id)
+    if not match:
+        raise HTTPException(status_code=404, detail="Match not found.")
+    updated = repo.update_match_status(match_id, payload.status)
+    repo.log_audit(
+        admin["sub"],
+        f"admin_match_{payload.status}",
+        "item_matches",
+        match_id,
+        {"notes": payload.notes},
+    )
+    return {"match": updated}
+
+
+@router.get("/categories")
+def admin_list_categories(
+    _admin: dict[str, Any] = Depends(require_admin),
+    repo: DatabaseRepository = Depends(get_repository),
+) -> dict[str, Any]:
+    return {"categories": repo.list_categories()}
+
+
+@router.post("/categories")
+def admin_create_category(
+    payload: AdminCategoryCreateRequest,
+    admin: dict[str, Any] = Depends(require_admin),
+    repo: DatabaseRepository = Depends(get_repository),
+) -> dict[str, Any]:
+    existing = [c["name"].lower() for c in repo.list_categories()]
+    if payload.name.strip().lower() in existing:
+        raise HTTPException(status_code=409, detail="Category already exists.")
+    created = repo.create_category(payload.name)
+    repo.log_audit(admin["sub"], "admin_category_created", "categories", created["id"], {"name": created["name"]})
+    return {"category": created}
+
+
+@router.patch("/categories/{cat_id}")
+def admin_toggle_category(
+    cat_id: str,
+    payload: AdminCategoryToggleRequest,
+    admin: dict[str, Any] = Depends(require_admin),
+    repo: DatabaseRepository = Depends(get_repository),
+) -> dict[str, Any]:
+    updated = repo.update_category(cat_id, payload.is_active)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Category not found.")
+    repo.log_audit(
+        admin["sub"],
+        "admin_category_toggled",
+        "categories",
+        cat_id,
+        {"is_active": payload.is_active},
+    )
+    return {"category": updated}

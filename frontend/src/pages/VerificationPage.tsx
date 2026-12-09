@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { AlertCircle, CheckCircle2, Clock, Loader2, ShieldCheck } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { api, ApiError } from '../services/api';
 import type { ItemMatch, VerificationRecord, VerificationResponseRecord } from '../types';
 
 export const VerificationPage: React.FC = () => {
+  const { user } = useAuth();
   const { matchId: routeMatchId } = useParams<{ matchId?: string }>();
   const [matches, setMatches] = useState<ItemMatch[]>([]);
   const [activeMatchId, setActiveMatchId] = useState<string>(routeMatchId || '');
@@ -171,36 +173,51 @@ export const VerificationPage: React.FC = () => {
           </div>
         </div>
       ) : verification ? (
-        <form onSubmit={handleSubmit} className="glass-card space-y-5 p-6">
-          <div className="flex items-center gap-2 text-sm font-bold text-purple-600 dark:text-purple-400">
-            <ShieldCheck className="h-5 w-5" /> Security Verification Questions
-          </div>
-
-          {verification.questions.map((q, idx) => (
-            <div key={q.id} className="space-y-1.5">
-              <label className="text-sm font-semibold text-slate-900 dark:text-white">
-                {idx + 1}. {q.prompt}
-              </label>
-              {q.hint && <p className="text-xs text-slate-500">{q.hint}</p>}
-              <input
-                required
-                value={answers[q.id] || ''}
-                onChange={(e) => setAnswers({ ...answers, [q.id]: e.target.value })}
-                placeholder="Enter your specific answer..."
-                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-900"
-              />
+        user && user.id !== verification.claimant_id && user.role !== 'admin' ? (
+          <div className="glass-card space-y-3 p-6">
+            <div className="flex items-center gap-2 text-sm font-bold text-blue-600 dark:text-blue-400">
+              <Clock className="h-5 w-5" /> Awaiting Claimant Verification
             </div>
-          ))}
+            <p className="text-xs text-slate-600 dark:text-slate-300">
+              Three private ownership verification questions have been sent to the lost-item claimant. For security,
+              only the claimant and campus security administrators can submit or review private verification answers.
+            </p>
+            <Link to="/recovery" className="inline-block rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white">
+              Track Recovery Status →
+            </Link>
+          </div>
+        ) : (
+          <form onSubmit={handleSubmit} className="glass-card space-y-5 p-6">
+            <div className="flex items-center gap-2 text-sm font-bold text-purple-600 dark:text-purple-400">
+              <ShieldCheck className="h-5 w-5" /> Security Verification Questions
+            </div>
 
-          <button
-            type="submit"
-            disabled={submitting}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-purple-600 py-3 text-sm font-semibold text-white"
-          >
-            {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-            Submit Answers for Secure Review
-          </button>
-        </form>
+            {verification.questions.map((q, idx) => (
+              <div key={q.id} className="space-y-1.5">
+                <label className="text-sm font-semibold text-slate-900 dark:text-white">
+                  {idx + 1}. {q.prompt}
+                </label>
+                {q.hint && <p className="text-xs text-slate-500">{q.hint}</p>}
+                <input
+                  required
+                  value={answers[q.id] || ''}
+                  onChange={(e) => setAnswers({ ...answers, [q.id]: e.target.value })}
+                  placeholder="Enter your specific answer..."
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-900"
+                />
+              </div>
+            ))}
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-purple-600 py-3 text-sm font-semibold text-white"
+            >
+              {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
+              Submit Answers for Secure Review
+            </button>
+          </form>
+        )
       ) : null}
     </div>
   );

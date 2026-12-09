@@ -223,3 +223,147 @@ def test_demo_black_wallet_scenario(client: TestClient):
     assert data["is_demo"] is True
     assert len(data["matches"]) >= 1
     assert len(data["timeline"]) >= 4
+
+
+def test_search_filters_sorting_and_pagination(client: TestClient):
+    res = client.get("/api/items/lost?category=Wallet&color=Black&sort=match_score&page=1&limit=5")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["total"] >= 1
+    assert all(it["category"] == "Wallet" for it in data["items"])
+
+    paginated = client.get("/api/items/found?page=1&limit=4")
+    assert paginated.status_code == 200
+    assert len(paginated.json()["items"]) == 4
+    assert paginated.json()["total"] == 10
+
+
+def test_security_authorization_suspicious_claims_and_admin_controls(client: TestClient):
+    # Register an uninvolved third user
+    third_reg = client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "Outsider User",
+            "email": "outsider@campus.edu",
+            "password": "Password123!",
+            "organization": "State University",
+        },
+    ).json()
+    outsider_headers = {"Authorization": f"Bearer {third_reg['access_token']}"}
+    owner_headers = {"Authorization": f"Bearer {client.post('/api/auth/demo-login?role=student').json()['access_token']}"}
+    finder_headers = {"Authorization": f"Bearer {client.post('/api/auth/demo-login?role=finder').json()['access_token']}"}
+    admin_headers = {"Authorization": f"Bearer {client.post('/api/auth/demo-login?role=admin').json()['access_token']}"}
+
+    # Owner creates a private lost item; Finder creates a private found item
+    lost_id = client.post(
+        "/api/items/lost",
+        headers=owner_headers,
+        json={
+            "title": "Silver Mechanical Watch",
+            "category": "Watch",
+            "description": "Silver watch with navy dial lost in library.",
+            "color": "Silver",
+            "brand": "Seiko",
+            "private_verification_details": "Engraved M.K. 2026 on backplate.",
+            "last_seen_date": "2026-12-08",
+            "last_seen_location": "Central Library",
+            "campus_zone": "Central Library",
+        },
+    ).json()["item"]["id"]
+
+    # Invalid image upload MIME type must fail with 400
+    bad_up = client.post(
+        f"/api/items/lost/{lost_id}/images",
+        headers=owner_headers,
+        files={"file": ("malware.txt", b"not an image", "text/plain")},
+    )
+    assert bad_up.status_code == 400
+
+    # Valid upload + non-owner delete forbidden -> owner delete succeeds
+    good_up = client.post(
+        f"/api/items/lost/{lost_id}/images",
+        headers=owner_headers,
+        files={"file": ("watch.png", _make_png_bytes((190, 196, 206)), "image/png")},
+    )
+    assert good_up.status_code == 201
+    img_id = good_up.json()["image"]["id"]
+    assert client.delete(f"/api/items/images/{img_id}", headers=outsider_headers).status_code == 403
+    assert client.delete(f"/api/items/images/{img_id}", headers=owner_headers).status_code == 200
+
+    # Found match creation
+    found_resp = client.post(
+        "/api/items/found",
+        headers=finder_headers,
+        json={
+            "title": "Found Silver Seiko Watch",
+            "category": "Watch",
+            "description": "Silver analog watch with navy face found near library.",
+            "color": "Silver",
+            "brand": "Seiko",
+            "private_verification_details": "Rear engraving reads M.K. 2026.",
+            "found_date": "2026-12-08",
+            "found_location": "Central Library Desk",
+            "campus_zone": "Central Library",
+        },
+    ).json()
+    match_id = found_resp["orchestration"]["matches"][0]["id"]
+
+    # Outsider cannot view private match or decide on it
+    assert client.get(f"/api/matches/{match_id}", headers=outsider_headers).status_code == 403
+    assert (
+        client.post(
+            f"/api/matches/{match_id}/decision",
+            headers=outsider_headers,
+            json={"action": "reject"},
+        ).status_code
+        == 403
+    )
+
+    # Finder cannot submit claimant's verification answers
+    v_rec = client.get(f"/api/verification/{match_id}", headers=owner_headers).json()["verification"]
+    assert (
+        client.post(
+            "/api/verification/answer",
+            headers=finder_headers,
+            json={
+                "question_record_id": v_rec["id"],
+                "match_id": match_id,
+                "answers": [{"question_id": q["id"], "answer": "mine"} for q in v_rec["questions"]],
+            },
+        ).status_code
+        == 403
+    )
+
+    # Generic / short claimant answers get suspicious_flags
+    suspicious_submit = client.post(
+        "/api/verification/answer",
+        headers=owner_headers,
+        json={
+            "question_record_id": v_rec["id"],
+            "match_id": match_id,
+            "answers": [{"question_id": q["id"], "answer": "ok"} for q in v_rec["questions"]],
+        },
+    )
+    assert suspicious_submit.status_code == 200
+    assert len(suspicious_submit.json()["evaluation"]["suspicious_flags"]) >= 1
+
+    # Admin category creation & toggle + match approval + audit log verification
+    cat_create = client.post("/api/admin/categories", headers=admin_headers, json={"name": "Umbrella"})
+    assert cat_create.status_code == 201 or cat_create.status_code == 200
+    cat_id = cat_create.json()["category"]["id"]
+    assert client.patch(f"/api/admin/categories/{cat_id}", headers=admin_headers, json={"is_active": False}).status_code == 200
+    assert client.post(f"/api/admin/matches/{match_id}/decision", headers=admin_headers, json={"status": "verified"}).status_code == 200
+    logs = client.get("/api/admin/audit-logs", headers=admin_headers).json()["audit_logs"]
+    assert any(l["action"] == "admin_category_created" for l in logs)
+
+
+def test_image_detective_compare_items():
+    from app.agents.image_detective import ImageDetectiveAgent
+
+    agent = ImageDetectiveAgent()
+    res = agent.compare_items(
+        {"title": "Black Wallet", "category": "Wallet", "color": "Black", "brand": "Fossil"},
+        {"title": "Black Leather Wallet", "category": "Wallet", "color": "Black", "brand": "Fossil"},
+    )
+    assert 0 <= res["similarity_score"] <= 100
+    assert res["confidence_level"] in ("Low", "Medium", "High")

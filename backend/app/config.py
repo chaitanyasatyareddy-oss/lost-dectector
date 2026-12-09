@@ -53,6 +53,10 @@ class Settings:
         }
 
         self.smtp_host: str = os.getenv("SMTP_HOST", "").strip()
+        self.smtp_port: int = int(os.getenv("SMTP_PORT", "587") or 587)
+        self.smtp_user: str = os.getenv("SMTP_USER", "").strip()
+        self.smtp_password: str = os.getenv("SMTP_PASSWORD", "").strip()
+        self.smtp_from: str = os.getenv("SMTP_FROM", self.smtp_user or "noreply@lostfounddetective.local").strip()
         self.sms_webhook_url: str = os.getenv("SMS_WEBHOOK_URL", "").strip()
 
         # Orchestrator safety bounds
@@ -71,8 +75,8 @@ class Settings:
     def runtime_status(self) -> dict:
         return {
             "mode": "production" if (self.is_supabase_configured and self.is_gemini_configured) else "demo_local",
-            "database_provider": "supabase_postgres" if self.is_supabase_configured else "local_sqlite",
-            "auth_provider": "supabase_auth" if self.is_supabase_configured else "local_jwt",
+            "database_provider": "local_sqlite",
+            "auth_provider": "local_jwt",
             "storage_provider": "supabase_storage" if self.is_supabase_configured else "local_filesystem",
             "ai_provider": "google_gemini" if self.is_gemini_configured else "local_heuristic_demo",
             "gemini_configured": self.is_gemini_configured,

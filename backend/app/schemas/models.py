@@ -55,7 +55,7 @@ class ProfileUpdateRequest(BaseModel):
 
 class LostItemCreate(BaseModel):
     title: str = Field(..., min_length=2, max_length=160)
-    category: ItemCategory
+    category: str = Field(..., min_length=2, max_length=60)
     description: str = Field(..., min_length=10, max_length=2000)
     color: str = Field(..., min_length=2, max_length=60)
     brand: str | None = Field(default=None, max_length=80)
@@ -73,7 +73,7 @@ class LostItemCreate(BaseModel):
 
 class FoundItemCreate(BaseModel):
     title: str = Field(..., min_length=2, max_length=160)
-    category: ItemCategory
+    category: str = Field(..., min_length=2, max_length=60)
     description: str = Field(..., min_length=10, max_length=2000)
     color: str = Field(..., min_length=2, max_length=60)
     brand: str | None = Field(default=None, max_length=80)
@@ -137,7 +137,7 @@ class RecoveryStatusUpdateRequest(BaseModel):
 
 class AIDescriptionHelperRequest(BaseModel):
     title: str = Field(..., min_length=2, max_length=160)
-    category: ItemCategory
+    category: str = Field(..., min_length=2, max_length=60)
     color: str = Field(..., min_length=2, max_length=60)
     brand: str | None = None
     keywords: str | None = None
@@ -151,3 +151,20 @@ class AdminItemActionRequest(BaseModel):
 
 class AdminRoleUpdateRequest(BaseModel):
     role: Literal["user", "moderator", "admin"]
+
+
+class AdminCategoryCreateRequest(BaseModel):
+    name: str = Field(..., min_length=2, max_length=60)
+
+
+class AdminCategoryToggleRequest(BaseModel):
+    is_active: bool
+
+
+class AdminMatchDecisionRequest(BaseModel):
+    status: Literal["verified", "rejected", "pending"]
+    notes: str | None = Field(default=None, max_length=500)
+
+
+class UserItemStatusRequest(BaseModel):
+    status: Literal["open", "closed"]

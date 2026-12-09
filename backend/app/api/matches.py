@@ -62,6 +62,26 @@ def list_matches(
     return {"matches": enriched}
 
 
+def _assert_match_access(
+    repo: DatabaseRepository,
+    match: dict[str, Any],
+    viewer: dict[str, Any],
+    allow_demo: bool = False,
+) -> None:
+    if viewer.get("role") == "admin" or repo.is_admin(viewer["sub"]):
+        return
+    if allow_demo and match.get("is_demo"):
+        return
+    lost = repo.get_lost_item(match["lost_item_id"])
+    found = repo.get_found_item(match["found_item_id"])
+    involved = {
+        lost["user_id"] if lost else None,
+        found["user_id"] if found else None,
+    }
+    if viewer["sub"] not in involved:
+        raise HTTPException(status_code=403, detail="Not authorized to access or modify this match.")
+
+
 @router.get("/{match_id}")
 def get_match_detail(
     match_id: str,
@@ -71,6 +91,7 @@ def get_match_detail(
     match = repo.get_match(match_id)
     if not match:
         raise HTTPException(status_code=404, detail="Match not found.")
+    _assert_match_access(repo, match, auth, allow_demo=True)
     is_admin = auth.get("role") == "admin"
     return {"match": _enrich_match(repo, match, auth["sub"], is_admin)}
 
@@ -85,6 +106,7 @@ def decide_match(
     match = repo.get_match(match_id)
     if not match:
         raise HTTPException(status_code=404, detail="Match not found.")
+    _assert_match_access(repo, match, auth, allow_demo=False)
     new_status = "rejected" if payload.action == "reject" else "reported_incorrect"
     updated = repo.update_match_status(match_id, new_status)
     repo.log_audit(auth["sub"], f"match_{new_status}", "item_matches", match_id, {"reason": payload.reason})

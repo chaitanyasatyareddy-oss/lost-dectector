@@ -262,6 +262,16 @@ CREATE TABLE IF NOT EXISTS public.audit_logs (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- 13. categories
+CREATE TABLE IF NOT EXISTS public.categories (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name TEXT NOT NULL UNIQUE,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Note: lost_items.category and found_items.category allow admin-managed categories.
+
 -- Indexes
 CREATE INDEX IF NOT EXISTS idx_lost_items_user_status ON public.lost_items (user_id, status);
 CREATE INDEX IF NOT EXISTS idx_lost_items_category_date ON public.lost_items (category, last_seen_date DESC);

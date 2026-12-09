@@ -201,3 +201,78 @@ class ImageDetectiveAgent:
             "note": fallback_note,
             "disclaimer": "Visual analysis highlights matching traits only and does not prove identical ownership.",
         }
+
+    def compare_items(
+        self,
+        lost_item: dict[str, Any],
+        found_item: dict[str, Any],
+        lost_image_path: str | None = None,
+        found_image_path: str | None = None,
+    ) -> dict[str, Any]:
+        """Compare a lost and found item visually and output similarity_score & confidence_level."""
+        settings = get_settings()
+        p_lost = Path(lost_image_path) if lost_image_path and Path(lost_image_path).exists() else None
+        p_found = Path(found_image_path) if found_image_path and Path(found_image_path).exists() else None
+
+        if settings.is_gemini_configured and p_lost and p_found:
+            try:
+                from google import genai
+                from google.genai import types
+
+                client = genai.Client(api_key=settings.gemini_api_key)
+                mime_a = "image/png" if p_lost.suffix.lower() == ".png" else "image/jpeg"
+                mime_b = "image/png" if p_found.suffix.lower() == ".png" else "image/jpeg"
+                prompt = (
+                    f"{SYSTEM_INSTRUCTION}\n\n"
+                    f"Compare Image A (Lost: {lost_item.get('title')}) and Image B (Found: {found_item.get('title')}). "
+                    "Return JSON with keys: detected_category, main_color, brand, visual_characteristics (array), "
+                    "similarity_score (0-100 number), confidence_level ('Low'|'Medium'|'High')."
+                )
+                resp = client.models.generate_content(
+                    model=settings.gemini_model,
+                    contents=[
+                        types.Part.from_bytes(data=p_lost.read_bytes(), mime_type=mime_a),
+                        types.Part.from_bytes(data=p_found.read_bytes(), mime_type=mime_b),
+                        prompt,
+                    ],
+                    config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.2),
+                )
+                parsed = json.loads(resp.text)
+                sim = float(parsed.get("similarity_score", 50.0))
+                return {
+                    "detected_category": parsed.get("detected_category", lost_item.get("category")),
+                    "main_color": parsed.get("main_color", lost_item.get("color")),
+                    "brand": parsed.get("brand"),
+                    "visual_characteristics": parsed.get("visual_characteristics", []),
+                    "similarity_score": round(max(0.0, min(100.0, sim)), 1),
+                    "confidence_level": parsed.get("confidence_level", "Medium"),
+                    "analysis_mode": "gemini_vision",
+                }
+            except Exception:
+                pass
+
+        fp_a = (lost_item.get("ai_extracted_features") or {}).get("fingerprint")
+        if not fp_a and p_lost:
+            fp_a = _compute_image_fingerprint(p_lost)
+        fp_b = (found_item.get("ai_extracted_features") or {}).get("fingerprint")
+        if not fp_b and p_found:
+            fp_b = _compute_image_fingerprint(p_found)
+
+        sim_score = compare_image_fingerprints(fp_a, fp_b)
+        if sim_score is None:
+            same_cat = (lost_item.get("category") or "").lower() == (found_item.get("category") or "").lower()
+            same_col = (lost_item.get("color") or "").lower() == (found_item.get("color") or "").lower()
+            sim_score = 72.0 if (same_cat and same_col) else (45.0 if same_cat else 20.0)
+
+        conf = "High" if sim_score >= 75 else ("Medium" if sim_score >= 55 else "Low")
+        return {
+            "detected_category": lost_item.get("category", "Other"),
+            "main_color": lost_item.get("color", "Unknown"),
+            "brand": lost_item.get("brand") or found_item.get("brand"),
+            "visual_characteristics": [
+                f"Perceptual visual similarity computed at {sim_score}/100 ({conf} confidence)."
+            ],
+            "similarity_score": sim_score,
+            "confidence_level": conf,
+            "analysis_mode": "local_heuristic",
+        }

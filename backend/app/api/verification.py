@@ -93,11 +93,40 @@ def get_verification_state(
     match = repo.get_match(match_id)
     if not match:
         raise HTTPException(status_code=404, detail="Match not found.")
+    lost_item = repo.get_lost_item(match["lost_item_id"])
+    found_item = repo.get_found_item(match["found_item_id"])
+    is_admin = auth.get("role") == "admin" or repo.is_admin(auth["sub"])
+    involved = {
+        lost_item["user_id"] if lost_item else None,
+        found_item["user_id"] if found_item else None,
+    }
+    if not is_admin and auth["sub"] not in involved and not match.get("is_demo"):
+        raise HTTPException(status_code=403, detail="Not authorized to view verification state for this match.")
+
     q_rec = repo.get_verification_questions_for_match(match_id)
     r_rec = repo.get_verification_response_for_match(match_id)
+    # Never expose private claimant answers to non-claimants (except admins)
+    safe_response = None
+    if r_rec:
+        if is_admin or auth["sub"] == r_rec["claimant_id"]:
+            safe_response = r_rec
+        else:
+            safe_response = {
+                "id": r_rec["id"],
+                "question_id": r_rec["question_id"],
+                "match_id": r_rec["match_id"],
+                "claimant_id": r_rec["claimant_id"],
+                "answers": [],
+                "ai_evaluation_score": r_rec["ai_evaluation_score"],
+                "ai_evaluation_notes": "Claimant answers submitted and under security administrator review.",
+                "suspicious_flags": r_rec.get("suspicious_flags", []),
+                "reviewer_decision": r_rec["reviewer_decision"],
+                "created_at": r_rec["created_at"],
+            }
+
     return {
         "verification": _safe_question_record(q_rec) if q_rec else None,
-        "response": r_rec,
+        "response": safe_response,
     }
 
 

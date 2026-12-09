@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
-import { ArrowLeft, Calendar, Cpu, Loader2, MapPin, QrCode, ShieldCheck, Sparkles, Tag } from 'lucide-react';
+import { ArrowLeft, Calendar, CheckCircle2, Cpu, Loader2, MapPin, QrCode, ShieldCheck, Sparkles, Tag, Trash2, UploadCloud } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { api, resolveMediaUrl } from '../services/api';
+import { api, ApiError, resolveMediaUrl } from '../services/api';
 import type { ItemRecord } from '../types';
 
 export const ItemDetailPage: React.FC = () => {
@@ -14,8 +14,10 @@ export const ItemDetailPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [analyzing, setAnalyzing] = useState(false);
   const [showQr, setShowQr] = useState(false);
+  const [actionMsg, setActionMsg] = useState('');
+  const [actionErr, setActionErr] = useState('');
 
-  useEffect(() => {
+  const loadItem = () => {
     if (!id) return;
     setLoading(true);
     api
@@ -23,11 +25,16 @@ export const ItemDetailPage: React.FC = () => {
       .then((res) => setItem(res.item))
       .catch(() => setItem(null))
       .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    loadItem();
   }, [id, type]);
 
   const handleRunMatch = async () => {
     if (!item || !type) return;
     setAnalyzing(true);
+    setActionErr('');
     try {
       const res = await api.post<{ matches?: Array<{ id: string }> }>('/api/matches/analyze', {
         item_type: type,
@@ -38,8 +45,48 @@ export const ItemDetailPage: React.FC = () => {
       } else {
         navigate('/matches');
       }
+    } catch (err) {
+      setActionErr(err instanceof ApiError ? err.message : 'Unable to run match analysis.');
     } finally {
       setAnalyzing(false);
+    }
+  };
+
+  const handleToggleStatus = async () => {
+    if (!item) return;
+    const resolved = item.item_type || type || 'lost';
+    const nextStatus = item.status === 'closed' ? 'open' : 'closed';
+    try {
+      await api.patch(`/api/items/${resolved}/${item.id}/status`, { status: nextStatus });
+      setActionMsg(`Report marked as ${nextStatus}.`);
+      loadItem();
+    } catch (err) {
+      setActionErr(err instanceof ApiError ? err.message : 'Unable to update report status.');
+    }
+  };
+
+  const handleUploadPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    if (!f || !item) return;
+    const resolved = item.item_type || type || 'lost';
+    const fd = new FormData();
+    fd.append('file', f);
+    try {
+      await api.post(`/api/items/${resolved}/${item.id}/images?reanalyze=true`, fd);
+      setActionMsg('Photo uploaded and analyzed by Image Detective Agent.');
+      loadItem();
+    } catch (err) {
+      setActionErr(err instanceof ApiError ? err.message : 'Photo upload failed.');
+    }
+  };
+
+  const handleDeletePhoto = async (imageId: string) => {
+    try {
+      await api.delete(`/api/items/images/${imageId}`);
+      setActionMsg('Image deleted.');
+      loadItem();
+    } catch (err) {
+      setActionErr(err instanceof ApiError ? err.message : 'Unable to delete image.');
     }
   };
 
@@ -64,6 +111,7 @@ export const ItemDetailPage: React.FC = () => {
   const resolvedType = item.item_type || type || 'lost';
   const dateVal = resolvedType === 'lost' ? item.last_seen_date : item.found_date;
   const locVal = resolvedType === 'lost' ? item.last_seen_location : item.found_location;
+  const isOwnerOrAdmin = Boolean(user && (item.user_id === user.id || user.role === 'admin'));
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -94,14 +142,31 @@ export const ItemDetailPage: React.FC = () => {
       )}
 
       <div className="glass-card grid gap-6 overflow-hidden p-6 md:grid-cols-12">
-        <div className="md:col-span-5">
+        <div className="space-y-3 md:col-span-5">
           {imageUrl ? (
-            <img src={imageUrl} alt={item.title} className="h-72 w-full rounded-2xl object-cover" />
+            <div className="relative">
+              <img src={imageUrl} alt={item.title} className="h-72 w-full rounded-2xl object-cover" />
+              {isOwnerOrAdmin && item.images?.[0]?.id && (
+                <button
+                  onClick={() => handleDeletePhoto(item.images[0].id)}
+                  className="absolute right-2 top-2 rounded-full bg-rose-600/90 p-1.5 text-white shadow"
+                  title="Delete uploaded photo"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              )}
+            </div>
           ) : (
             <div className="flex h-72 w-full flex-col items-center justify-center rounded-2xl bg-slate-900 text-slate-400">
               <Tag className="h-10 w-10" />
               <span className="mt-2 text-xs">No Photo Uploaded</span>
             </div>
+          )}
+          {isOwnerOrAdmin && (
+            <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 px-3 py-2 text-xs font-semibold text-slate-600 hover:border-blue-500 dark:border-slate-700 dark:text-slate-300">
+              <UploadCloud className="h-4 w-4 text-blue-500" /> Upload / Replace Photo
+              <input type="file" accept=".jpg,.jpeg,.png,.webp" onChange={handleUploadPhoto} className="hidden" />
+            </label>
           )}
         </div>
 
@@ -169,6 +234,15 @@ export const ItemDetailPage: React.FC = () => {
             </div>
           )}
 
+          {actionMsg && (
+            <div className="flex items-center gap-2 rounded-xl bg-emerald-500/10 p-3 text-xs text-emerald-500">
+              <CheckCircle2 className="h-4 w-4" /> {actionMsg}
+            </div>
+          )}
+          {actionErr && (
+            <div className="rounded-xl bg-rose-500/10 p-3 text-xs text-rose-500">{actionErr}</div>
+          )}
+
           {user ? (
             <div className="flex flex-wrap gap-3 pt-2">
               <button
@@ -185,6 +259,22 @@ export const ItemDetailPage: React.FC = () => {
               >
                 <ShieldCheck className="h-4 w-4 text-purple-500" /> View Potential Matches
               </Link>
+              {resolvedType === 'found' && !isOwnerOrAdmin && (
+                <Link
+                  to="/report-lost"
+                  className="inline-flex items-center gap-2 rounded-xl border border-blue-500/30 bg-blue-500/10 px-4 py-2.5 text-xs font-semibold text-blue-500"
+                >
+                  Is This Yours? Submit Lost Claim
+                </Link>
+              )}
+              {isOwnerOrAdmin && (
+                <button
+                  onClick={handleToggleStatus}
+                  className="rounded-xl border border-slate-300 px-4 py-2.5 text-xs font-semibold dark:border-slate-700"
+                >
+                  {item.status === 'closed' ? 'Reopen Report' : 'Close Report'}
+                </button>
+              )}
             </div>
           ) : (
             <Link to="/login" className="inline-block rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-semibold text-white">

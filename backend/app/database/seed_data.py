@@ -509,8 +509,15 @@ def seed_demo_data(repo: DatabaseRepository) -> None:
         },
     ]
 
+    from app.agents.image_detective import _compute_image_fingerprint
+
     for idx, spec in enumerate(lost_specs, start=1):
         created_ts = (now - timedelta(days=max(1, 6 - idx % 5), hours=idx)).isoformat()
+        path, size, url = _ensure_demo_thumbnail(f"lost_{idx}", spec["title"], spec["bg"], spec["accent"], spec["category"])
+        try:
+            fp = _compute_image_fingerprint(Path(path))
+        except Exception:
+            fp = None
         repo.create_lost_item(
             {
                 "id": spec["id"],
@@ -533,6 +540,7 @@ def seed_demo_data(repo: DatabaseRepository) -> None:
                     "main_color": spec["color"],
                     "brand": spec["brand"],
                     "visual_characteristics": [spec["distinctive_features_public"]],
+                    "fingerprint": fp,
                     "analysis_mode": "demo_seed",
                 },
                 "status": spec["status"],
@@ -540,7 +548,6 @@ def seed_demo_data(repo: DatabaseRepository) -> None:
                 "created_at": created_ts,
             }
         )
-        path, size, url = _ensure_demo_thumbnail(f"lost_{idx}", spec["title"], spec["bg"], spec["accent"], spec["category"])
         repo.create_item_image(
             {
                 "item_type": "lost",
@@ -562,6 +569,11 @@ def seed_demo_data(repo: DatabaseRepository) -> None:
 
     for idx, spec in enumerate(found_specs, start=1):
         created_ts = (now - timedelta(days=max(1, 6 - idx % 5), hours=idx)).isoformat()
+        path, size, url = _ensure_demo_thumbnail(f"found_{idx}", spec["title"], spec["bg"], spec["accent"], spec["category"])
+        try:
+            fp = _compute_image_fingerprint(Path(path))
+        except Exception:
+            fp = None
         repo.create_found_item(
             {
                 "id": spec["id"],
@@ -584,6 +596,7 @@ def seed_demo_data(repo: DatabaseRepository) -> None:
                     "main_color": spec["color"],
                     "brand": spec["brand"],
                     "visual_characteristics": [spec["distinctive_features_public"]],
+                    "fingerprint": fp,
                     "analysis_mode": "demo_seed",
                 },
                 "is_valuable_restricted": spec["is_valuable_restricted"],
@@ -592,7 +605,6 @@ def seed_demo_data(repo: DatabaseRepository) -> None:
                 "created_at": created_ts,
             }
         )
-        path, size, url = _ensure_demo_thumbnail(f"found_{idx}", spec["title"], spec["bg"], spec["accent"], spec["category"])
         repo.create_item_image(
             {
                 "item_type": "found",
