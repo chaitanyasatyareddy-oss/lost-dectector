@@ -1,0 +1,17 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  }
+}
+
+.glass-card {
+  @apply bg-white/90 dark:bg-[#0D1630]/85 backdrop-blur-md border border-slate-200/80 dark:border-slate-800/80 rounded-2xl shadow-sm;
+}
+
+.gradient-detective {
+  background: linear-gradient(135deg, #0A1128 0%, #152552 48%, #2E1A61 100%);
+}

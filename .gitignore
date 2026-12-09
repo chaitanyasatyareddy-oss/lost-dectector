@@ -1,0 +1,26 @@
+# Python & Virtual Environment
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Node & Frontend Build
+node_modules/
+dist/
+.vite/
+*.tsbuildinfo
+
+# Local Runtime Data & Uploads
+backend/data/
+backend/uploads/
+
+# Secrets & Environment
+.env
+.env.local
+.env.*.local
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+*.log

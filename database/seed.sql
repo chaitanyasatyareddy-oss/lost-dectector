@@ -1,0 +1,11 @@
+-- ============================================================================
+-- The Lost & Found Detective - Supabase Seed Script (Optional Demo Data)
+-- Run after creating demo auth users or adapt UUIDs to your auth.users IDs.
+-- ============================================================================
+-- Note: The FastAPI backend automatically seeds the full 10-lost / 10-found
+-- interactive campus scenario in local SQLite mode on first boot, and also
+-- exposes a Supabase-compatible seed helper.
+
+-- Example categories & campus zone reference comment:
+-- Categories: Wallet, Student ID, Phone, Laptop, Keys, Earphones, Watch, Bag, Book, Water Bottle, Glasses, Other
+-- Zones: Central Library, Student Union, Science Building, Engineering Hall, Dining Commons, Athletic Complex, North Dorms, Lecture Hall B
