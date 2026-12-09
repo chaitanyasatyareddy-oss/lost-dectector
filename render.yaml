@@ -25,4 +25,4 @@ services:
       - key: SUPABASE_STORAGE_BUCKET
         value: item-images
       - key: CORS_ORIGINS
-        value: http://localhost:5173,https://your-frontend.vercel.app
+        value: http://localhost:5173,https://lost-found-detective-theta.vercel.app,https://lost-found-detective-spendwise-ai.vercel.app
